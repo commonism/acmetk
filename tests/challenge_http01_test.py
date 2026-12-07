@@ -89,6 +89,7 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ) -> None:
             kA = challenge.chall.key_authorization(key)
             token = challenge.chall.encode("token")
@@ -99,6 +100,7 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ):
             token = challenge.chall.encode("token")
             del http01.sessions[token]
@@ -122,6 +124,7 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ) -> None:
             token = challenge.chall.encode("token")
             http01.sessions[token] = "x"
@@ -131,6 +134,7 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ):
             token = challenge.chall.encode("token")
             del http01.sessions[token]

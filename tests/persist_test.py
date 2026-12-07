@@ -194,7 +194,7 @@ async def test_wildcards(pd, wild, txtrecords, expect):
         ),
         pytest.param(
             pd,
-            False,
+            True,
             {
                 "a.example.com": [
                     PersistRecord(

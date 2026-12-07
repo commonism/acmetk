@@ -177,6 +177,7 @@ async def test_ourclient_tlsalpn01(tmp_path_factory, unused_tcp_port_factory, al
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ) -> None:
             kA = challenge.chall.key_authorization(key).encode("ascii")
             alpn.sessions[identifier.value] = hashlib.sha256(kA).digest()
@@ -186,6 +187,7 @@ async def test_ourclient_tlsalpn01(tmp_path_factory, unused_tcp_port_factory, al
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ):
             del alpn.sessions[identifier.value]
 
@@ -208,6 +210,7 @@ async def test_ourclient_tlsalpn01(tmp_path_factory, unused_tcp_port_factory, al
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ) -> None:
             alpn.sessions[identifier.value] = b"x"  # == 78
 
@@ -216,6 +219,7 @@ async def test_ourclient_tlsalpn01(tmp_path_factory, unused_tcp_port_factory, al
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ):
             del alpn.sessions[identifier.value]
 
