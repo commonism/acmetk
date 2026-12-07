@@ -40,12 +40,13 @@ class PersistDigest:
         accountdigest = f"{alg}/{hash}"
         return accountdigest
 
-    def calc(self, alg, opt_out: bool = False):
-        return self._calc(alg, self.domain_name if not opt_out else "*", self.key, self.account_URL)
+    def calc(self, alg, domain_name: str | None = None, opt_out: bool = False):
+        domain_name = (domain_name or self.domain_name) if not opt_out else "*"
+        return self._calc(alg, domain_name, self.key, self.account_URL)
 
-    def verify(self, sig: str, opt_out: bool = False) -> bool:
+    def verify(self, sig: str, domain_name: str | None = None, opt_out: bool = False) -> bool:
         try:
-            return self.calc(sig, opt_out) == sig
+            return self.calc(sig, domain_name=domain_name, opt_out=opt_out) == sig
         except Exception as e:
             logger.warning(f"verify failed {e}")
         return False
@@ -243,33 +244,26 @@ class DNSHelper:
         return True, missing
 
     async def query_dnspersist01_records(
-        self, domain_name: str, key: str, account_URL: str, issuer_domain_names: list[str]
+        self, domain_name: str, wildcard: bool, key: str, account_URL: str, issuer_domain_names: list[str]
     ) -> PersistRecord | None:
         name_: dns.name.Name = dns.name.from_text(domain_name)
-        wild: bool
-        if name_.labels[0] == b"*":
-            wild = True
-            name_ = name_.parent()
-        else:
-            wild = False
-
-        records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records(name_)
+        names = [name_]
+        names.extend([name_ := name_.parent() for _ in range(len(name_.labels) - 3)])
+        records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records(names)
         txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
 
-        pd = PersistDigest(name_.to_text(omit_final_dot=True), key, account_URL)
+        pd = PersistDigest(domain_name, key, account_URL)
 
-        return self._validate_dnspersist01_records(pd, issuer_domain_names, wild, txtrecords)
+        return self._validate_dnspersist01_records(domain_name, pd, issuer_domain_names, wildcard, txtrecords)
 
-    async def _query_dnspersist01_records(self, name_: dns.name.Name):
+    async def _query_dnspersist01_records(self, names: list[dns.name.Name]):
         tasks = []
         async with asyncio.TaskGroup() as tg:
-            cn: dns.name.Name = name_
-            for _ in range(len(name_.labels) - 1):
+            for name in names:
                 task = tg.create_task(
-                    self._query_txt_records(str(dns.name.from_text("_validation-persist", origin=cn).to_text()))
+                    self._query_txt_records(str(dns.name.from_text("_validation-persist", origin=name).to_text()))
                 )
                 tasks.append(task)
-                cn = cn.parent()
 
         return [x.result() for x in tasks]
 
@@ -300,36 +294,43 @@ class DNSHelper:
         return txtrecords
 
     def _validate_dnspersist01_records(
-        self, pd: PersistDigest, issuer_domain_names: list[str], wild: bool, txtrecords: dict[str, list[PersistRecord]]
+        self,
+        xname: str,
+        pd: PersistDigest,
+        issuer_domain_names: list[str],
+        wildcard: bool,
+        txtrecords: dict[str, list[PersistRecord]],
     ):
         name: str
         records: list[PersistRecord]
         record: PersistRecord
         for name, records in sorted(txtrecords.items(), key=lambda x: len(x[0])):
             for record in records:
+                assert record.name == name
                 if record.issuer_domain_name not in issuer_domain_names:
                     # other ca
                     logger.warning(f"_validation-persist.{name} for other authority {record.issuer_domain_name}")
                     continue
-                if wild and record.policy != "wildcard":
+                if wildcard and record.policy != "wildcard":
                     # wildcard domain requires wildcard policy
-                    logger.warning(f"_validation-persist.{name} not a wildcard ({wild=})")
+                    logger.warning(f"_validation-persist.{name} not a wildcard ({wildcard=})")
                     continue
-                if name != pd.domain_name:
+
+                if name != xname or wildcard:
                     if record.policy != "wildcard":
                         # domain mismatch - no wildcard
                         logger.warning(f"_validation-persist.{name} not a wildcard")
                         continue
-                    if not dns.name.from_text(pd.domain_name).is_superdomain(dns.name.from_text(name)):
-                        logger.warning(f"{pd.domain_name} is not a superdomain of {name}")
+                    if not dns.name.from_text(name).is_superdomain(dns.name.from_text(xname)):
+                        logger.warning(f"{name} is not a superdomain of {xname}")
                         continue
 
-                if not pd.verify(record.accountdigest):
-                    if not pd.verify(record.accountdigest, opt_out=True):
+                if not pd.verify(record.accountdigest, domain_name=record.name):
+                    if not pd.verify(record.accountdigest, domain_name=record.name, opt_out=True):
                         try:
                             alg = record.accountdigest.partition("/")[0]
-                            d = pd.calc(alg)
-                            g = pd.calc(alg, opt_out=True)
+                            d = pd.calc(alg, domain_name=record.name)
+                            g = pd.calc(alg, domain_name=record.name, opt_out=True)
                             logger.warning(
                                 f"Domain _validation-persist.{name} digest mismatch '{record.accountdigest}' (ours: '{d}')"
                             )

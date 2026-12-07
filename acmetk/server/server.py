@@ -22,6 +22,7 @@ import aiohttp_jinja2
 import josepy
 import pydantic
 import yarl
+from acme.challenges import ChallengeResponse
 from aiohttp import web
 from aiohttp.helpers import sentinel
 from aiohttp.web_middlewares import middleware
@@ -1033,10 +1034,19 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         async with self._session(request) as session:
             _jws, account = await self._verify_request(request, session)
             challenge_id = request.match_info["id"]
-
-            challenge = await self._db.get_challenge(session, account.account_id, challenge_id)
+            challenge: models.challenge.Challenge = await self._db.get_challenge(
+                session, account.account_id, challenge_id
+            )
             if not challenge:
                 raise web.HTTPNotFound
+
+            if _jws.payload and (payload := json.loads(_jws.payload)):
+                from acme.challenges import ChallengeResponse
+
+                cls = ChallengeResponse.TYPES.get(challenge.type)
+                response: ChallengeResponse = cls.from_json(cls.fields_from_json(payload))
+            else:
+                response = None
 
             if challenge.status == models.ChallengeStatus.PENDING:
                 challenge.status = models.ChallengeStatus.PROCESSING
@@ -1049,7 +1059,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
             await session.commit()
 
         if validate_challenge:
-            asyncio.ensure_future(self._handle_challenge_validate(request, account_id, challenge_id))
+            asyncio.ensure_future(self._handle_challenge_validate(request, account_id, challenge_id, response))
         return self._response(request, serialized, links=[f'<{authz_url}>; rel="up"'])
 
     @routes.post("/revoke-cert", name="revoke-cert")
@@ -1246,12 +1256,14 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         :return: The certificate's full chain in PEM format.
         """
 
-    async def _handle_challenge_validate(self, request: web.Request, account_id, challenge_id) -> None:
+    async def _handle_challenge_validate(
+        self, request: web.Request, account_id, challenge_id, payload: ChallengeResponse | None
+    ) -> None:
         logger.debug("Validating challenge %s", challenge_id)
 
         async with self._session(request) as session:
             challenge = await self._db.get_challenge(session, account_id, challenge_id)
-
+            assert challenge
             """We want the reverse proxy application to always be able to issue certificates for itself inside the
             Docker container.
             Challenge validation would likely fail in that case. In the RequestIPDNS challenge for example,
@@ -1261,7 +1273,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
             available within the Docker container.
             """
             validator = self._challenge_validators[challenge.type]
-            await challenge.validate(session, request, validator)
+            await challenge.validate(session, request, validator, payload)
 
             await session.commit()
 

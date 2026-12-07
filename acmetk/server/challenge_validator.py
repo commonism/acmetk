@@ -15,11 +15,13 @@ import aiohttp.web
 import dns.asyncresolver
 import pydantic_settings
 import yarl
+from acme.challenges import ChallengeResponse
 from cryptography import x509
 from pydantic import Field
 
 from acmetk.dnshelper import DNSHelper
 from acmetk.models import Challenge, ChallengeType
+from acmetk.models.messages import DNSPERSIST01Response
 from acmetk.plugin_base import PluginRegistry
 
 logger = logging.getLogger(__name__)
@@ -65,13 +67,17 @@ class ChallengeValidator(abc.ABC):
         self._c = cfg
 
     @abc.abstractmethod
-    async def validate_challenge(self, challenge: Challenge, **kwargs):
+    async def validate_challenge(
+        self, challenge: Challenge, response: typing.Any | None, request: aiohttp.web.Request | None = None
+    ):
         """Validates the given challenge.
 
         This method should attempt to validate the given challenge and
         raise a :class:`CouldNotValidateChallenge` exception if the validation failed.
 
         :param challenge: The challenge to be validated
+        :param response: The validation payload
+        :param request:
         :raises: :class:`CouldNotValidateChallenge` If the validation failed
         """
 
@@ -95,14 +101,18 @@ class Http01ChallengeValidator(ChallengeValidator):
     def __init__(self, cfg: ChallengeValidator.Config) -> None:
         super().__init__(cfg=cfg)
 
-    async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
+    async def validate_challenge(
+        self, challenge: Challenge, response: None, request: aiohttp.web.Request | None = None
+    ):
         """Validates the given challenge.
 
         This method takes a challenge of :class:`ChallengeType` *HTTP_01*
         and validates according to it.
 
         :param challenge: The challenge to be validated
-        :param request: The request to be validated
+        :param response: The validation payload
+        :param request:
+
         :raises: :class:`CouldNotValidateChallenge` If the validation failed
         """
         identifier = challenge.authorization.identifier.value
@@ -124,14 +134,14 @@ class Http01ChallengeValidator(ChallengeValidator):
                     challenge.challenge_id,
                     url,
                 )
-                async with session.get(url) as response:
-                    if response.status != 200:
+                async with session.get(url) as resp:
+                    if resp.status != 200:
                         raise CouldNotValidateChallenge(
                             code="unauthorized",
                             detail=f"Validation of challenge {challenge.challenge_id} failed; "
-                            + f"http_status {response.status}",
+                            + f"http_status {resp.status}",
                         )
-                    data = await response.text()
+                    data = await resp.text()
                     if data != challenge.keyAuthorization:
                         raise CouldNotValidateChallenge(
                             code="incorrectResponse",
@@ -167,14 +177,17 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
     def __init__(self, cfg: ChallengeValidator.Config) -> None:
         super().__init__(cfg=cfg)
 
-    async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
+    async def validate_challenge(
+        self, challenge: Challenge, response: None, request: aiohttp.web.Request | None = None
+    ):
         """Validates the given challenge.
 
         This method takes a challenge of :class:`ChallengeType` *HTTP_01*
         and validates according to it.
 
+        :param request:
         :param challenge: The challenge to be validated
-        :param request: The request to be validated
+        :param response: The validation payload
         :raises: :class:`CouldNotValidateChallenge` If the validation failed
         """
         identifier = challenge.authorization.identifier.value
@@ -232,14 +245,17 @@ class DNS01ChallengeValidator(DNSHelper, ChallengeValidator):
     def __init__(self, cfg: "DNS01ChallengeValidator.Config") -> None:
         super().__init__(cfg=cfg, helper=cfg)
 
-    async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
+    async def validate_challenge(
+        self, challenge: Challenge, response: None, request: aiohttp.web.Request | None = None
+    ):
         """Validates the given challenge.
 
         This method takes a challenge of :class:`ChallengeType` *DNS_01*
         and validates according to it.
 
+        :param request:
         :param challenge: The challenge to be validated
-        :param request: The request to be validated
+        :param response: The validation response payload
         :raises: :class:`CouldNotValidateChallenge` If the validation failed
         """
         name = challenge.authorization.identifier.value
@@ -274,17 +290,23 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
     def __init__(self, cfg: "DNSPERSIST01ChallengeValidator.Config") -> None:
         super().__init__(cfg=cfg, helper=cfg)
 
-    async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
+    async def validate_challenge(
+        self, challenge: Challenge, response: DNSPERSIST01Response | None, request: aiohttp.web.Request | None = None
+    ):
         """Validates the given challenge.
 
         This method takes a challenge of :class:`ChallengeType` *DNS_01*
         and validates according to it.
 
+        :param request:
         :param challenge: The challenge to be validated
-        :param request: The request to be validated
+        :param response: The validation response
         :raises: :class:`CouldNotValidateChallenge` If the validation failed
         """
         domain_name = challenge.authorization.identifier.value
+        if challenge.authorization.wildcard:
+            assert domain_name.startswith("*.")
+            domain_name = domain_name[2:]
 
         logger.debug(
             "Validating %s challenge %s for identifier %s",
@@ -295,11 +317,26 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
         from acmetk.server import AcmeServerBase
         from acmetk.util import thumbprint, url_for
 
+        persist = request.app[AcmeServerBase.ServerKey].persist
+
         account_URL = url_for(request, "accounts", account_id=str(challenge.account_of.account_id))
         key = thumbprint(challenge.account_of.key)
-        issuer_domain_names = request.app[AcmeServerBase.ServerKey].persist.issuerDomainNames
+        issuer_domain_names = persist.issuerDomainNames
 
-        r = await self.query_dnspersist01_records(domain_name, key, account_URL, issuer_domain_names)
+        if response:
+            domain = response.ancestorDomain
+        else:
+            domain = domain_name
+
+        from acmetk.dnshelper import PersistDigest, PersistRecord, Resolver, TXTRecord
+
+        records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records([dns.name.from_text(domain)])
+        txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
+
+        pd = PersistDigest(domain_name, key, account_URL)
+        r = self._validate_dnspersist01_records(
+            domain_name, pd, persist.issuerDomainNames, challenge.authorization.wildcard, txtrecords
+        )
         if r is None:
             raise CouldNotValidateChallenge(code="incorrectResponse", detail="No valid records identified.")
 
@@ -341,15 +378,18 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
 
         return set(itertools.chain.from_iterable(resolved_ips))
 
-    async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
+    async def validate_challenge(
+        self, challenge: Challenge, response: ChallengeResponse, request: aiohttp.web.Request | None = None
+    ):
         """Validates the given challenge.
 
         This method takes a challenge of :class:`ChallengeType` *DNS_01* or *HTTP_01*
         and does not actually validate that challenge, but instead checks whether the corresponding
         authorization's identifier resolves to the IP address that the validation request is being made from.
 
+        :param request:
+        :param response:
         :param challenge: The challenge to be validated
-        :param request: The request to be validated
         :raises: :class:`CouldNotValidateChallenge` If the validation failed
         """
         identifier = challenge.authorization.identifier.value
@@ -403,13 +443,18 @@ class DummyValidator(ChallengeValidator):
 
     _c: Config
 
-    async def validate_challenge(self, challenge: Challenge, **kwargs):
+    async def validate_challenge(
+        self, challenge: Challenge, response: ChallengeResponse, request: aiohttp.web.Request | None = None
+    ):
         """Does not validate the given challenge.
 
         Instead, this method only logs the mock validation attempt and pauses
         execution for one second.
 
         :param challenge: The challenge to be validated
+        :param response:
+        :param request:
+
         """
         identifier = challenge.authorization.identifier.value
         logger.debug(
