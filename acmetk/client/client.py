@@ -625,7 +625,7 @@ class AcmeClient:
         :raises: :class:`CouldNotCompleteChallenge` If the challenge does not exist.
         """
         try:
-            await self._signed_request(obj, challenge.uri, post_as_get=(obj is not None))
+            await self._signed_request(obj, challenge.uri)
         except Exception as e:
             logger.exception("f")
             raise CouldNotCompleteChallenge(challenge)
@@ -783,7 +783,8 @@ class AcmeClient:
         if post_as_get:
             jobj = obj.json_dumps(indent=2).encode() if obj else b""
         else:
-            jobj = b"{}"
+            raise ValueError(post_as_get)
+        #            jobj = b"{}"
         kwargs: dict[str, str | bytes] = {"nonce": acme.jose.b64decode(nonce), "url": url}
         if self._account is not None:
             kwargs["kid"] = self._account["kid"]
