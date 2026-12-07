@@ -7,7 +7,7 @@ import josepy
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.dnshelper import DNSHelper
 from acmetk.models import ChallengeType, IdentifierType
-from acmetk.models.messages import DNSPERSIST01
+from acmetk.models.messages import DNSPERSIST01, DNSPERSIST01Response
 from acmetk.plugin_base import PluginRegistry
 from acmetk.util import thumbprint
 
@@ -33,9 +33,12 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
         self.__c = cfg
 
     async def possible_challenge(
-        self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody
+        self,
+        identifier: acme.messages.Identifier,
+        challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ) -> bool:
-        if await super().possible_challenge(identifier, challenge) is False:
+        if await super().possible_challenge(identifier, challenge, wildcard) is False:
             return False
 
         c: DNSPERSIST01 = challenge.chall
@@ -60,7 +63,7 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
 
         key = thumbprint(self._client._private_key)
         r = await self.query_dnspersist01_records(
-            identifier.value, key, self._client._account.kid, c.issuer_domain_names
+            identifier.value, wildcard, key, self._client._account.kid, c.issuer_domain_names
         )
         return r is not None
 
@@ -69,6 +72,7 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         return True
 
@@ -77,19 +81,26 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         return True
 
-    async def validate_challenge(self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody):
+    async def validate_challenge(
+        self,
+        identifier: acme.messages.Identifier,
+        challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
+    ):
         key = thumbprint(self._client._private_key)
+
         r: DNSHelper.PersistRecord = await self.query_dnspersist01_records(
-            identifier.value, key, self._client._account.kid, challenge.chall.issuer_domain_names
+            identifier.value, wildcard, key, self._client._account.kid, challenge.chall.issuer_domain_names
         )
 
         if r.name == identifier.value:
             """R = A"""
             obj = None
         else:
-            obj = {"ancestorDomain": r.name}
+            obj = DNSPERSIST01Response(ancestorDomain=r.name)
 
         return await self._client.challenge_validate(challenge, obj=obj)

@@ -124,6 +124,7 @@ class InfobloxClient(DNSHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         """Completes the given DNS-01 challenge.
 
@@ -134,6 +135,7 @@ class InfobloxClient(DNSHelper, ChallengeSolver):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to be completed.
+        :param wildcard: identifier is a wildcard
         :raises: :class:`~acmetk.client.exceptions.CouldNotCompleteChallenge`
             If the challenge completion attempt failed.
         """
@@ -168,6 +170,7 @@ class InfobloxClient(DNSHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         """Performs cleanup for the given challenge.
 
@@ -176,6 +179,7 @@ class InfobloxClient(DNSHelper, ChallengeSolver):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to clean up after.
+        :param wildcard: identifier is a wildcard
         """
         name = challenge.chall.validation_domain_name(identifier.value)
         text = challenge.chall.validation(key)

@@ -131,6 +131,7 @@ class RFC2136Client(DNSHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         name = challenge.chall.validation_domain_name(identifier.value)
         text = challenge.chall.validation(key)
@@ -162,6 +163,7 @@ class RFC2136Client(DNSHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         name = challenge.chall.validation_domain_name(identifier.value)
         text = challenge.chall.validation(key)

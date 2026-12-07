@@ -337,6 +337,8 @@ except ImportError:
         """ACME dns-persist-01 challenge response."""
 
         typ = "dns-persist-01"
+        type: str = josepy.Field("type", default="dns-persist-01", omitempty=True)
+        ancestorDomain = josepy.Field("ancestorDomain")
 
     @Challenge.register  # pylint: disable=too-many-ancestors
     class DNSPERSIST01(Challenge):

@@ -467,7 +467,7 @@ class AcmeClient:
         for solver in self._challenge_solvers.values():
             for authorization in authorizations:
                 possible = [
-                    await solver.possible_challenge(identifier=authorization.identifier, challenge=challenge)
+                    await solver.possible_challenge(authorization.identifier, challenge, authorization.wildcard)
                     for challenge in authorization.challenges
                 ]
                 if not any(possible):
@@ -488,12 +488,12 @@ class AcmeClient:
             type(solver).__name__,
         )
 
-        challenges_to_complete: list[tuple[acme.messages.Identifier, acme.messages.ChallengeBody]] = []
+        challenges_to_complete: list[tuple[acme.messages.Authorization, acme.messages.ChallengeBody]] = []
 
         for authorization in authorizations:
             for challenge in authorization.challenges:
                 if challenge.chall.typ == chosen_challenge_type.value:
-                    challenges_to_complete.append((authorization.identifier, challenge))
+                    challenges_to_complete.append((authorization, challenge))
                     break
 
         try:
@@ -524,31 +524,39 @@ class AcmeClient:
     async def challenges_cleanup(
         self,
         solver: ChallengeSolver,
-        challenges: list[tuple[acme.messages.Identifier, acme.messages.ChallengeBody]],
+        challenges: list[tuple[acme.messages.Authorization, acme.messages.ChallengeBody, bool]],
     ):
         """Cleans up after the challenges leveraging the given solver.
 
         :param solver: The challenge solver to use.
         :param challenges: List of identifier, challenge tuples to clean up after."""
         async with asyncio.TaskGroup() as tg:
-            for identifier, challenge in challenges:
+            for authorization, challenge in challenges:
 
                 async def shield(
                     coro: Awaitable,
-                    identifier: acme.messages.Identifier = identifier,
+                    authorization: acme.messages.Authorization = authorization,
                     challenge: acme.messages.ChallengeBody = challenge,
                 ):
                     try:
                         return await coro
                     except Exception:
-                        logger.exception(f"cleanup {solver.__class__.__name__} {identifier} {challenge} failed")
+                        logger.exception(
+                            f"cleanup {solver.__class__.__name__} {authorization.identifier} {challenge} failed"
+                        )
 
-                tg.create_task(shield(solver.cleanup_challenge(self._private_key, identifier, challenge)))
+                tg.create_task(
+                    shield(
+                        solver.cleanup_challenge(
+                            self._private_key, authorization.identifier, challenge, authorization.wildcard
+                        )
+                    )
+                )
 
     async def challenges_complete(
         self,
         solver: ChallengeSolver,
-        challenges: list[tuple[acme.messages.Identifier, acme.messages.ChallengeBody]],
+        challenges: list[tuple[acme.messages.Authorization, acme.messages.ChallengeBody]],
     ):
         """Attempts to complete the challenges leveraging the given solver.
 
@@ -559,15 +567,21 @@ class AcmeClient:
         # Complete the pending challenges
         try:
             async with asyncio.TaskGroup() as tg:
-                for identifier, challenge in challenges:
-                    tg.create_task(solver.complete_challenge(self._private_key, identifier, challenge))
+                for authorization, challenge in challenges:
+                    tg.create_task(
+                        solver.complete_challenge(
+                            self._private_key, authorization.identifier, challenge, authorization.wildcard
+                        )
+                    )
         except* CouldNotCompleteChallenge as eg:
             raise eg.exceptions[0]
 
         try:
             async with asyncio.TaskGroup() as tg:
-                for _, challenge in challenges:
-                    tg.create_task(solver.validate_challenge(identifier, challenge))
+                for authorization, challenge in challenges:
+                    tg.create_task(
+                        solver.validate_challenge(authorization.identifier, challenge, authorization.wildcard)
+                    )
         except* CouldNotCompleteChallenge as eg:
             raise eg.exceptions[0]
 
@@ -611,8 +625,9 @@ class AcmeClient:
         :raises: :class:`CouldNotCompleteChallenge` If the challenge does not exist.
         """
         try:
-            await self._signed_request(obj, challenge.uri, post_as_get=False)
-        except Exception:
+            await self._signed_request(obj, challenge.uri, post_as_get=(obj is not None))
+        except Exception as e:
+            logger.exception("f")
             raise CouldNotCompleteChallenge(challenge)
 
     async def certificate_get(self, order: acme.messages.Order) -> str:

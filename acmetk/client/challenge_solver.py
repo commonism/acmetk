@@ -39,7 +39,10 @@ class ChallengeSolver(abc.ABC):
         super().__init__(**kwargs)
 
     async def possible_challenge(
-        self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody
+        self,
+        identifier: acme.messages.Identifier,
+        challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ) -> bool:
         return challenge.chall.typ in self.SUPPORTED_CHALLENGES and identifier.typ.name in self.SUPPORTED_IDENTIFIERS
 
@@ -49,6 +52,7 @@ class ChallengeSolver(abc.ABC):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         """Complete the given challenge.
 
@@ -58,6 +62,7 @@ class ChallengeSolver(abc.ABC):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to be completed.
+        :param wildcard: identifier is a wildcard
         :raises: :class:`~acmetk.client.exceptions.CouldNotCompleteChallenge`
             If the challenge completion attempt failed.
         """
@@ -68,6 +73,7 @@ class ChallengeSolver(abc.ABC):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         """Performs cleanup for the given challenge.
 
@@ -82,9 +88,12 @@ class ChallengeSolver(abc.ABC):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to clean up after.
+        :param wildcard: identifier is a wildcard
         """
 
-    async def validate_challenge(self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody):
+    async def validate_challenge(
+        self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody, wildcard: bool
+    ):
         await self._client.challenge_validate(challenge)
 
 
@@ -108,6 +117,7 @@ class DummySolver(ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ) -> None:
         """Does not complete the given challenge.
 
@@ -117,6 +127,7 @@ class DummySolver(ChallengeSolver):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to be completed.
+        :param wildcard: identifier is a wildcard
         """
         logger.debug(f"(not) solving challenge {challenge.uri}, type {challenge.chall.typ}, identifier {identifier}")
         # await asyncio.sleep(1)
@@ -126,6 +137,7 @@ class DummySolver(ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ) -> None:
         """Performs cleanup for the given challenge.
 
@@ -135,5 +147,6 @@ class DummySolver(ChallengeSolver):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to clean up after.
+        :param wildcard: identifier is a wildcard
         """
         logger.debug(f"(not) cleaning up after challenge {challenge.uri}, type {challenge.chall.typ}")
