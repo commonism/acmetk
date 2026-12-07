@@ -778,14 +778,14 @@ class AcmeClient:
         :return: The JWS as a string
         """
         if obj:
-            jobj = obj.json_dumps(indent=2).encode()
+            payload = obj.json_dumps(indent=2).encode()
         else:
-            jobj = b""
+            payload = b""
 
         kwargs: dict[str, str | bytes] = {"nonce": acme.jose.b64decode(nonce), "url": url}
         if self._account is not None:
             kwargs["kid"] = self._account["kid"]
-        return jws.JWS.sign(jobj, key=self._private_key, alg=self._alg, **kwargs).json_dumps(indent=2)
+        return jws.JWS.sign(payload, key=self._private_key, alg=self._alg, **kwargs).json_dumps(indent=2)
 
     async def _signed_request(self, obj: josepy.JSONDeSerializable | None, url: str) -> tuple[ClientResponse, Any]:
         """Make a signed request to the ACME server.

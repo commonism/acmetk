@@ -268,12 +268,12 @@ class DNSHelper:
         return [x.result() for x in tasks]
 
     async def _process_dnspersist01_records(
-        self, xrecords: list[dict[Resolver, TXTRecord]]
+        self, records: list[dict[Resolver, TXTRecord]]
     ) -> dict[str, list[PersistRecord]]:
         txtrecords: dict[str, list[PersistRecord]] = collections.defaultdict(list)
 
         r: dict[Resolver, TXTRecord]
-        for r in xrecords:
+        for r in records:
             txtrecord: TXTRecord
             for txtrecord in r.values():
                 if not txtrecord.values:
@@ -295,34 +295,34 @@ class DNSHelper:
 
     def _validate_dnspersist01_records(
         self,
-        xname: str,
+        domain_name: str,
         pd: PersistDigest,
         issuer_domain_names: list[str],
         wildcard: bool,
         txtrecords: dict[str, list[PersistRecord]],
     ):
-        name: str
+        iname: str
         records: list[PersistRecord]
         record: PersistRecord
-        for name, records in sorted(txtrecords.items(), key=lambda x: len(x[0])):
+        for iname, records in sorted(txtrecords.items(), key=lambda x: len(x[0])):
             for record in records:
-                assert record.name == name
+                assert record.name == iname
                 if record.issuer_domain_name not in issuer_domain_names:
                     # other ca
-                    logger.warning(f"_validation-persist.{name} for other authority {record.issuer_domain_name}")
+                    logger.warning(f"_validation-persist.{record.name} for other authority {record.issuer_domain_name}")
                     continue
                 if wildcard and record.policy != "wildcard":
                     # wildcard domain requires wildcard policy
-                    logger.warning(f"_validation-persist.{name} not a wildcard ({wildcard=})")
+                    logger.warning(f"_validation-persist.{record.name} not a wildcard ({wildcard=})")
                     continue
 
-                if name != xname or wildcard:
+                if record.name != domain_name or wildcard:
                     if record.policy != "wildcard":
                         # domain mismatch - no wildcard
-                        logger.warning(f"_validation-persist.{name} not a wildcard")
+                        logger.warning(f"_validation-persist.{record.name} not a wildcard")
                         continue
-                    if not dns.name.from_text(name).is_superdomain(dns.name.from_text(xname)):
-                        logger.warning(f"{name} is not a superdomain of {xname}")
+                    if not dns.name.from_text(record.name).is_superdomain(dns.name.from_text(domain_name)):
+                        logger.warning(f"{record.name} is not a superdomain of {domain_name}")
                         continue
 
                 if not pd.verify(record.accountdigest, domain_name=record.name):
@@ -332,19 +332,21 @@ class DNSHelper:
                             d = pd.calc(alg, domain_name=record.name)
                             g = pd.calc(alg, domain_name=record.name, opt_out=True)
                             logger.warning(
-                                f"Domain _validation-persist.{name} digest mismatch '{record.accountdigest}' (ours: '{d}')"
+                                f"Domain _validation-persist.{record.name} digest mismatch '{record.accountdigest}' (ours: '{d}')"
                             )
                             logger.warning(
-                                f"Global _validation-persist.{name} digest mismatch '{record.accountdigest}' (ours: '{g}')"
+                                f"Global _validation-persist.{record.name} digest mismatch '{record.accountdigest}' (ours: '{g}')"
                             )
                         except Exception:
                             logger.exception("_calc failed")
                     else:
-                        logger.info(f"Global _validation-persist.{name} is valid. (opt_out)")
+                        logger.info(f"Global _validation-persist.{record.name} is valid. (opt_out)")
                         break
                 else:
                     # matching domain record
-                    logger.info(f"Domain _validation-persist.{name} with domain name {pd.domain_name} is valid.)")
+                    logger.info(
+                        f"Domain _validation-persist.{record.name} with domain name {pd.domain_name} is valid.)"
+                    )
                     break
             else:
                 continue
