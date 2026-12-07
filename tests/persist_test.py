@@ -70,8 +70,9 @@ async def test_resolve(tmp_path_factory, rfc7517a):
 
     identifier = acme.messages.Identifier(typ=acme.messages.IdentifierType("dns"), value="example.com")
     challenge = acme.messages.ChallengeBody(chall=DNSPERSIST01(issuer_domain_names=["authority.example"]))
-    assert await c.possible_challenge(identifier, challenge)
-    assert await c.complete_challenge(c._client._private_key, identifier, challenge)
+    wildcard = False
+    assert await c.possible_challenge(identifier, challenge, wildcard)
+    assert await c.complete_challenge(c._client._private_key, identifier, challenge, wildcard)
 
 
 @pytest.mark.asyncio
@@ -94,8 +95,8 @@ async def test_policy_wildcard(tmp_path_factory, rfc7517a, rfc2136cfg):
 
     identifier = acme.messages.Identifier(typ=acme.messages.IdentifierType("dns"), value="*.example.com")
     challenge = acme.messages.ChallengeBody(chall=DNSPERSIST01(issuer_domain_names=["authority.example"]))
-
-    assert await c.possible_challenge(identifier, challenge) is False
+    wildcard = True
+    assert await c.possible_challenge(identifier, challenge, wildcard) is False
 
     """13.4. Wildcard Validation Example"""
     from acmetk.plugins.rfc2136_solver import RFC2136Client
@@ -116,8 +117,8 @@ async def test_policy_wildcard(tmp_path_factory, rfc7517a, rfc2136cfg):
 
     await h.set_txt_record(name + ".", value)
 
-    assert await c.possible_challenge(identifier, challenge)
-    assert await c.complete_challenge(c._client._private_key, identifier, challenge)
+    assert await c.possible_challenge(identifier, challenge, wildcard)
+    assert await c.complete_challenge(c._client._private_key, identifier, challenge, wildcard)
 
     await h.delete_txt_record(name + ".", value)
 
@@ -168,7 +169,7 @@ async def test_wildcards(pd, wild, txtrecords, expect):
 
     c = DNSPersistClient(DNSPersistClient.Config(dns_servers=["127.0.0.1"], port=1153))
 
-    assert bool(c._validate_dnspersist01_records(pd, ["authority.example"], wild, txtrecords)) is expect
+    assert bool(c._validate_dnspersist01_records("example.com", pd, ["authority.example"], wild, txtrecords)) is expect
 
 
 @pytest.mark.parametrize(
@@ -195,7 +196,7 @@ async def test_wildcards(pd, wild, txtrecords, expect):
             pd,
             False,
             {
-                "example.com": [
+                "a.example.com": [
                     PersistRecord(
                         "a.example.com",
                         issuer_domain_name="authority.example",
@@ -203,7 +204,7 @@ async def test_wildcards(pd, wild, txtrecords, expect):
                     )
                 ]
             },
-            True,
+            False,
             id="out-a.example.com",
         ),
         pytest.param(
@@ -245,4 +246,4 @@ async def test_opt_out(pd, wild, txtrecords, expect):
 
     c = DNSPersistClient(DNSPersistClient.Config(dns_servers=["127.0.0.1"], port=1153))
 
-    assert bool(c._validate_dnspersist01_records(pd, ["authority.example"], wild, txtrecords)) is expect
+    assert bool(c._validate_dnspersist01_records("example.com", pd, ["authority.example"], wild, txtrecords)) is expect
