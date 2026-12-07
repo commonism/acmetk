@@ -10,7 +10,7 @@ import acme.messages
 import aiohttp
 import josepy
 from acme import jws
-from acme.challenges import UnrecognizedChallenge
+from acme.challenges import ChallengeResponse, UnrecognizedChallenge
 from aiohttp import ClientResponse, ClientResponseError, ClientSession
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from pydantic import Discriminator, Field
@@ -615,17 +615,15 @@ class AcmeClient:
             raise CouldNotCompleteChallenge(challenge)
         return acme.messages.ChallengeBody.from_json(data)
 
-    async def challenge_validate(
-        self, challenge: acme.messages.ChallengeBody, obj: josepy.JSONDeSerializable | None = None
-    ) -> None:
+    async def challenge_validate(self, challenge: acme.messages.ChallengeBody, response: ChallengeResponse) -> None:
         """Initiates the given challenge's validation.
 
         :param challenge: The challenge.
-        :param obj: optional json object
+        :param response: The challenge response
         :raises: :class:`CouldNotCompleteChallenge` If the challenge does not exist.
         """
         try:
-            await self._signed_request(obj, challenge.uri, post_as_get=(obj is not None))
+            await self._signed_request(response, challenge.uri)
         except Exception as e:
             logger.exception("f")
             raise CouldNotCompleteChallenge(challenge)
@@ -771,38 +769,35 @@ class AcmeClient:
         except KeyError:
             return await self._poll_until(fetch_nonce, predicate=lambda x: x is not None, delay=5.0)
 
-    def _wrap_in_jws(self, obj: josepy.JSONDeSerializable | None, nonce: str, url: str, post_as_get: bool) -> str:
+    def _wrap_in_jws(self, obj: josepy.JSONDeSerializable | None, nonce: str, url: str) -> str:
         """Wrap request data in a JWS.
 
         :param obj: The data to wrap (can be None for GET requests)
         :param nonce: The nonce to use
         :param url: The URL of the request
-        :param post_as_get: Whether to send data as a GET request
         :return: The JWS as a string
         """
-        if post_as_get:
-            jobj = obj.json_dumps(indent=2).encode() if obj else b""
+        if obj:
+            jobj = obj.json_dumps(indent=2).encode()
         else:
-            jobj = b"{}"
+            jobj = b""
+
         kwargs: dict[str, str | bytes] = {"nonce": acme.jose.b64decode(nonce), "url": url}
         if self._account is not None:
             kwargs["kid"] = self._account["kid"]
         return jws.JWS.sign(jobj, key=self._private_key, alg=self._alg, **kwargs).json_dumps(indent=2)
 
-    async def _signed_request(
-        self, obj: josepy.JSONDeSerializable | None, url: str, post_as_get: bool = True
-    ) -> tuple[ClientResponse, Any]:
+    async def _signed_request(self, obj: josepy.JSONDeSerializable | None, url: str) -> tuple[ClientResponse, Any]:
         """Make a signed request to the ACME server.
 
         :param obj: The data to send (can be None for GET requests)
         :param url: The URL of the request
-        :param post_as_get: Whether to send data as a GET request
         :return: A tuple containing the ClientResponse and the response data
         """
         tries: int = self.INVALID_NONCE_RETRIES
         while tries > 0:
             try:
-                payload: str = self._wrap_in_jws(obj, await self._get_nonce(), url, post_as_get)
+                payload: str = self._wrap_in_jws(obj, await self._get_nonce(), url)
                 return await self._make_request(payload, url)
             except acme.messages.Error as e:
                 if e.code == "badNonce" and tries > 1:

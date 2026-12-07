@@ -4,7 +4,7 @@ import typing
 import acme.messages
 import josepy
 
-from acmetk.client.challenge_solver import ChallengeSolver
+from acmetk.client.challenge_solver import ChallengeResponse, ChallengeSolver
 from acmetk.dnshelper import DNSHelper
 from acmetk.models import ChallengeType, IdentifierType
 from acmetk.models.messages import DNSPERSIST01, DNSPERSIST01Response
@@ -99,8 +99,8 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
 
         if r.name == identifier.value:
             """R = A"""
-            obj = None
+            obj = ChallengeResponse()
         else:
             obj = DNSPERSIST01Response(ancestorDomain=r.name)
 
-        return await self._client.challenge_validate(challenge, obj=obj)
+        return await self._client.challenge_validate(challenge, response=obj)

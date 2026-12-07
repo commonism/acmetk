@@ -4,6 +4,7 @@ import typing
 
 import acme.messages
 import josepy
+from acme.challenges import ChallengeResponse
 from pydantic_settings import BaseSettings
 
 from acmetk.models import ChallengeType, IdentifierType
@@ -94,7 +95,7 @@ class ChallengeSolver(abc.ABC):
     async def validate_challenge(
         self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody, wildcard: bool
     ):
-        await self._client.challenge_validate(challenge)
+        await self._client.challenge_validate(challenge, ChallengeResponse())
 
 
 @PluginRegistry.register_plugin("dummy")
