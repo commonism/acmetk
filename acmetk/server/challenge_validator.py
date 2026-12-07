@@ -93,7 +93,7 @@ class Http01ChallengeValidator(ChallengeValidator):
     class Config(ChallengeValidator.Config):
         type: typing.Literal["http01"] = "http01"
 
-        port: int = Field(default_factory=lambda: TLSALPN01ChallengeValidator.DEFAULT_PORT)
+        port: int = Field(default_factory=lambda: Http01ChallengeValidator.DEFAULT_PORT)
         """Choosing the port is required for unit testing."""
 
     _c: Config
@@ -303,6 +303,7 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
         :param response: The validation response
         :raises: :class:`CouldNotValidateChallenge` If the validation failed
         """
+        assert request
         domain_name = challenge.authorization.identifier.value
         if challenge.authorization.wildcard:
             assert domain_name.startswith("*.")
@@ -321,7 +322,6 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
 
         account_URL = url_for(request, "accounts", account_id=str(challenge.account_of.account_id))
         key = thumbprint(challenge.account_of.key)
-        issuer_domain_names = persist.issuerDomainNames
 
         if response:
             domain = response.ancestorDomain
