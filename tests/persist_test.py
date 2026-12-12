@@ -1,5 +1,8 @@
 import json
+from datetime import UTC, datetime, timedelta
 
+# from acme.messages import IdentifierType
+import acme.messages
 import pytest
 
 from acmetk.dnshelper import PersistDigest, PersistRecord
@@ -169,7 +172,14 @@ async def test_wildcards(pd, wild, txtrecords, expect):
 
     c = DNSPersistClient(DNSPersistClient.Config(dns_servers=["127.0.0.1"], port=1153))
 
-    assert bool(c._validate_dnspersist01_records("example.com", pd, ["authority.example"], wild, txtrecords)) is expect
+    assert (
+        bool(
+            c._validate_dnspersist01_records(
+                acme.messages.IdentifierType("dns"), "example.com", pd, ["authority.example"], wild, txtrecords
+            )
+        )
+        is expect
+    )
 
 
 @pytest.mark.parametrize(
@@ -246,4 +256,74 @@ async def test_opt_out(pd, wild, txtrecords, expect):
 
     c = DNSPersistClient(DNSPersistClient.Config(dns_servers=["127.0.0.1"], port=1153))
 
-    assert bool(c._validate_dnspersist01_records("example.com", pd, ["authority.example"], wild, txtrecords)) is expect
+    assert (
+        bool(
+            c._validate_dnspersist01_records(
+                acme.messages.IdentifierType("dns"), "example.com", pd, ["authority.example"], wild, txtrecords
+            )
+        )
+        is expect
+    )
+
+
+def test_ancestorDomain():
+    from acmetk.models.messages import DNSPERSIST01Response
+
+    cls = DNSPERSIST01Response
+
+    v = DNSPERSIST01Response()
+    assert v.ancestorDomain is None
+
+    w = cls.from_json(cls.fields_from_json(v.to_partial_json()))
+    assert w.ancestorDomain is None
+
+    v = DNSPERSIST01Response(ancestorDomain="example.com")
+    assert v.ancestorDomain == "example.com"
+
+    w = cls.from_json(cls.fields_from_json(v.to_partial_json()))
+    assert w.ancestorDomain == "example.com"
+
+
+def test_persist_until():
+    from acmetk.plugins.persist_solver import DNSPersistClient
+
+    c = DNSPersistClient(DNSPersistClient.Config(dns_servers=["127.0.0.1"], port=1153))
+    acct_uri = "https" + "://ca.example/acct/123"
+    pd = PersistDigest("example.com", "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs", acct_uri)
+
+    expired_ts = int((datetime.now(UTC) - timedelta(hours=1)).timestamp())
+    valid_ts = int((datetime.now(UTC) + timedelta(hours=1)).timestamp())
+    digest = "sha-256/5SQm7n6tPh2-PlLbCKGnViTXX5z19SCN4cPGQHSk-kw"
+
+    expired_rec = PersistRecord.from_text(
+        "example.com",
+        f"authority.example; accountdigest={digest}; persistUntil={expired_ts}",
+    )
+    valid_rec = PersistRecord.from_text(
+        "example.com",
+        f"authority.example; accountdigest={digest}; persistUntil={valid_ts}",
+    )
+
+    assert f"persistUntil={expired_ts}" in expired_rec.to_text()
+    assert (
+        c._validate_dnspersist01_records(
+            acme.messages.IdentifierType("dns"),
+            "example.com",
+            pd,
+            ["authority.example"],
+            False,
+            {"example.com": [expired_rec]},
+        )
+        is None
+    )
+    assert (
+        c._validate_dnspersist01_records(
+            acme.messages.IdentifierType("dns"),
+            "example.com",
+            pd,
+            ["authority.example"],
+            False,
+            {"example.com": [valid_rec]},
+        )
+        == valid_rec
+    )

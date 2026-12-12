@@ -25,6 +25,7 @@ from acmetk.plugin_base import PluginRegistry
 # sphinx looses all docstrings for the file when looking up the solvers from the plugin registry dynamically
 from acmetk.plugins.infoblox_solver import InfobloxClient
 from acmetk.plugins.lexicon_solver import LexiconChallengeSolver
+from acmetk.plugins.persist_solver import DNSPersistClient
 from acmetk.plugins.rfc2136_solver import RFC2136Client
 from acmetk.version import __version__
 
@@ -75,7 +76,11 @@ class ExternalAccountBindingCredentials:
 
 
 SolverConfig = typing.Annotated[
-    DummySolver.Config | InfobloxClient.Config | RFC2136Client.Config | LexiconChallengeSolver.Config,
+    DummySolver.Config
+    | InfobloxClient.Config
+    | RFC2136Client.Config
+    | LexiconChallengeSolver.Config
+    | DNSPersistClient.Config,
     Discriminator("type"),
 ]
 
@@ -625,8 +630,8 @@ class AcmeClient:
         try:
             await self._signed_request(response, challenge.uri)
         except Exception as e:
-            logger.exception("f")
-            raise CouldNotCompleteChallenge(challenge)
+            logger.exception("Failed to trigger validation for challenge %s", challenge.uri)
+            raise CouldNotCompleteChallenge(challenge) from e
 
     async def certificate_get(self, order: acme.messages.Order) -> str:
         """Downloads the given order's certificate.
@@ -777,7 +782,7 @@ class AcmeClient:
         :param url: The URL of the request
         :return: The JWS as a string
         """
-        if obj:
+        if obj is not None:
             payload = obj.json_dumps(indent=2).encode()
         else:
             payload = b""

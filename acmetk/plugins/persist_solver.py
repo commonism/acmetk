@@ -5,7 +5,7 @@ import acme.messages
 import josepy
 
 from acmetk.client.challenge_solver import ChallengeResponse, ChallengeSolver
-from acmetk.dnshelper import DNSHelper
+from acmetk.dnshelper import DNSHelper, PersistRecord
 from acmetk.models import ChallengeType, IdentifierType
 from acmetk.models.messages import DNSPERSIST01, DNSPERSIST01Response
 from acmetk.plugin_base import PluginRegistry
@@ -23,7 +23,7 @@ log = logging.getLogger("acmetk.plugins.persist_solver")
 @PluginRegistry.register_plugin("persist")
 class DNSPersistClient(DNSHelper, ChallengeSolver):
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_PERSIST_01])
-    SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
+    SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS, IdentifierType.IP])
 
     class Config(DNSHelper.Config, ChallengeSolver.Config):
         type: typing.Literal["persist"] = "persist"
@@ -63,7 +63,7 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
 
         key = thumbprint(self._client._private_key)
         r = await self.query_dnspersist01_records(
-            identifier.value, wildcard, key, self._client._account.kid, c.issuer_domain_names
+            identifier.typ, identifier.value, wildcard, key, self._client._account.kid, c.issuer_domain_names
         )
         return r is not None
 
@@ -93,14 +93,27 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
     ):
         key = thumbprint(self._client._private_key)
 
-        r: DNSHelper.PersistRecord = await self.query_dnspersist01_records(
-            identifier.value, wildcard, key, self._client._account.kid, challenge.chall.issuer_domain_names
+        r: PersistRecord | None = await self.query_dnspersist01_records(
+            identifier.typ,
+            identifier.value,
+            wildcard,
+            key,
+            self._client._account.kid,
+            challenge.chall.issuer_domain_names,
         )
 
-        if r.name == identifier.value:
-            """R = A"""
+        if identifier.typ.name == IdentifierType.DNS:
+            #            if wildcard is False:
+            #                value = identifier.value
+            #            else:
+            #                value = dns.name.from_text(identifier.value).parent().to_text(omit_final_dot=True)
+
+            if r.name == identifier.value:
+                """R = A"""
+                obj = ChallengeResponse()
+            else:
+                obj = DNSPERSIST01Response(ancestorDomain=r.name)
+        elif identifier.typ.name == IdentifierType.IP:
             obj = ChallengeResponse()
-        else:
-            obj = DNSPERSIST01Response(ancestorDomain=r.name)
 
         return await self._client.challenge_validate(challenge, response=obj)

@@ -207,11 +207,11 @@ tests:
             # phone: ''
             email: 'woehler+testproxyclient@luis.uni-hannover.de'
           challenge_solvers:
-            type: lexicon
-            provider_name: fakeprovider
-            provider_options:
-              auth_user: user
-              auth_psw: password
+            - type: lexicon
+              provider_name: fakeprovider
+              provider_options:
+                auth_user: user
+                auth_psw: password
       ca:
         type: ca
         db: *db_debug_ca

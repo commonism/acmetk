@@ -15,13 +15,13 @@ import aiohttp.web
 import dns.asyncresolver
 import pydantic_settings
 import yarl
-from acme.challenges import ChallengeResponse
+from acme.challenges import ChallengeResponse, DNS01Response, HTTP01Response
 from cryptography import x509
 from pydantic import Field
 
 from acmetk.dnshelper import DNSHelper
-from acmetk.models import Challenge, ChallengeType
-from acmetk.models.messages import DNSPERSIST01Response
+from acmetk.models import Challenge, ChallengeType, IdentifierType
+from acmetk.models.messages import DNSPERSIST01Response, TLSALPN01Response
 from acmetk.plugin_base import PluginRegistry
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ class ChallengeValidator(abc.ABC):
 
     @abc.abstractmethod
     async def validate_challenge(
-        self, challenge: Challenge, response: typing.Any | None, request: aiohttp.web.Request | None = None
+        self, challenge: Challenge, response: ChallengeResponse, request: aiohttp.web.Request | None = None
     ):
         """Validates the given challenge.
 
@@ -102,7 +102,7 @@ class Http01ChallengeValidator(ChallengeValidator):
         super().__init__(cfg=cfg)
 
     async def validate_challenge(
-        self, challenge: Challenge, response: None, request: aiohttp.web.Request | None = None
+        self, challenge: Challenge, response: HTTP01Response, request: aiohttp.web.Request | None = None
     ):
         """Validates the given challenge.
 
@@ -178,7 +178,7 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
         super().__init__(cfg=cfg)
 
     async def validate_challenge(
-        self, challenge: Challenge, response: None, request: aiohttp.web.Request | None = None
+        self, challenge: Challenge, response: TLSALPN01Response, request: aiohttp.web.Request | None = None
     ):
         """Validates the given challenge.
 
@@ -246,7 +246,7 @@ class DNS01ChallengeValidator(DNSHelper, ChallengeValidator):
         super().__init__(cfg=cfg, helper=cfg)
 
     async def validate_challenge(
-        self, challenge: Challenge, response: None, request: aiohttp.web.Request | None = None
+        self, challenge: Challenge, response: DNS01Response, request: aiohttp.web.Request | None = None
     ):
         """Validates the given challenge.
 
@@ -291,7 +291,7 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
         super().__init__(cfg=cfg, helper=cfg)
 
     async def validate_challenge(
-        self, challenge: Challenge, response: DNSPERSIST01Response | None, request: aiohttp.web.Request | None = None
+        self, challenge: Challenge, response: DNSPERSIST01Response, request: aiohttp.web.Request | None = None
     ):
         """Validates the given challenge.
 
@@ -304,10 +304,8 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
         :raises: :class:`CouldNotValidateChallenge` If the validation failed
         """
         assert request
-        domain_name = challenge.authorization.identifier.value
-        if challenge.authorization.wildcard:
-            assert domain_name.startswith("*.")
-            domain_name = domain_name[2:]
+        identifier = challenge.authorization.identifier
+        domain_name = identifier.value
 
         logger.debug(
             "Validating %s challenge %s for identifier %s",
@@ -323,19 +321,42 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
         account_URL = url_for(request, "accounts", account_id=str(challenge.account_of.account_id))
         key = thumbprint(challenge.account_of.key)
 
-        if response:
-            domain = response.ancestorDomain
-        else:
-            domain = domain_name
+        match identifier.type:
+            case IdentifierType.DNS:
+                if challenge.authorization.wildcard:
+                    assert domain_name.startswith("*.")
+                    domain_name = domain_name[2:]
+
+                if response.ancestorDomain is not None:
+                    domain = dns.name.from_text(response.ancestorDomain)
+                    if domain == (oth := dns.name.from_text(domain_name)) or not domain.is_superdomain(oth):
+                        raise CouldNotValidateChallenge(
+                            code="malformed",
+                            detail=f"ancestorDomain '{domain.to_text(omit_final_dot=True)}' is not an ancestor of '{domain_name}'.",
+                        )
+                else:
+                    domain = dns.name.from_text(domain_name)
+                domain = dns.name.from_text("_validation-persist", origin=domain)
+            case IdentifierType.IP:
+                if response.ancestorDomain is not None:
+                    raise CouldNotValidateChallenge(
+                        code="malformed",
+                        detail="ancestorDomain is not valid for IP records.",
+                    )
+                domain_name = ipaddress.ip_address(domain_name).reverse_pointer
+                domain = dns.name.from_text(domain_name)
+                domain = dns.name.from_text("_ip-validation-persist", origin=domain)
+            case _:
+                raise ValueError(challenge.authorization.identifier.type)
 
         from acmetk.dnshelper import PersistDigest, PersistRecord, Resolver, TXTRecord
 
-        records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records([dns.name.from_text(domain)])
+        records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records([domain])
         txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
 
         pd = PersistDigest(domain_name, key, account_URL)
         r = self._validate_dnspersist01_records(
-            domain_name, pd, persist.issuerDomainNames, challenge.authorization.wildcard, txtrecords
+            identifier.type, domain_name, pd, persist.issuerDomainNames, challenge.authorization.wildcard, txtrecords
         )
         if r is None:
             raise CouldNotValidateChallenge(code="incorrectResponse", detail="No valid records identified.")

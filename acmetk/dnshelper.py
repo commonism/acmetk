@@ -3,9 +3,11 @@ import collections
 import contextlib
 import dataclasses
 import hashlib
+import ipaddress
 import typing
-from datetime import datetime
+from datetime import UTC, datetime
 
+import acme.messages
 import dns.asyncresolver
 import dns.name
 import dns.resolver
@@ -13,6 +15,7 @@ from dns.asyncresolver import Resolver
 from pydantic import Field
 from pydantic_settings import BaseSettings
 
+import acmetk.models.identifier
 from acmetk.util import base64url, logger
 
 
@@ -33,9 +36,9 @@ class PersistDigest:
             alg, _, _ = alg.partition("/")
         if alg not in frozenset(["sha-256", "sha-384", "sha-512", "sha3-256", "sha3-384", "sha3-512"]):
             raise ValueError(f"alg {alg} not supported")
-        preimage = f"{chr(len(domain_name))}{domain_name}{key}{account_URL}"
+        preimage = bytes([len(domain_name)]) + f"{domain_name}{key}{account_URL}".encode("ascii")
         h = hashlib.new(alg)
-        h.update(preimage.encode())
+        h.update(preimage)
         hash = base64url.encode(h.digest()).decode()
         accountdigest = f"{alg}/{hash}"
         return accountdigest
@@ -88,9 +91,15 @@ class PersistRecord:
         issuer_domain_name, *parameters_ = data.split(";")
 
         for p in parameters_:
-            assert "=" in p
-            tag, _, value = p.partition("=")
+            tag, eq, value = p.partition("=")
+            if not all([tag, eq, value]):
+                raise ValueError("malformed")
+
             t, v = tag.strip(), value.strip()
+
+            if not all([t, v]):
+                raise ValueError("malformed")
+
             if t in parameters:
                 """4.1. Validation Record Format
 
@@ -105,10 +114,16 @@ class PersistRecord:
                     case "accountdigest":
                         parameters[t] = v
                     case "persistUntil":
-                        parameters[t] = datetime.fromtimestamp(int(v))
+                        if not v.isdigit():
+                            raise ValueError(f"persistUntil must be an integer timestamp, got {v!r}")
+                        parameters[t] = datetime.fromtimestamp(int(v), tz=UTC)
                     case "policy":
-                        if (w := v.lower()) == "wildcard":
-                            parameters[t] = w
+                        match w := v.lower():
+                            case "wildcard":
+                                parameters[t] = w
+                            case _:
+                                raise ValueError("policy is invalid")
+
                     case "accounturi":
                         raise ValueError(f"{t} is invalid keyword")
                     case _:
@@ -123,6 +138,8 @@ class PersistRecord:
         values = [self.issuer_domain_name]
         for k in ["accountdigest", "persistUntil", "policy"]:
             if (v := getattr(self, k, None)) is not None:
+                if isinstance(v, datetime):
+                    v = int(v.timestamp())
                 values.append(f"{k}={v}")
         return ";".join(values)
 
@@ -244,25 +261,43 @@ class DNSHelper:
         return True, missing
 
     async def query_dnspersist01_records(
-        self, domain_name: str, wildcard: bool, key: str, account_URL: str, issuer_domain_names: list[str]
+        self,
+        typ: acme.messages.IdentifierType,
+        domain_name: str,
+        wildcard: bool,
+        key: str,
+        account_URL: str,
+        issuer_domain_names: list[str],
     ) -> PersistRecord | None:
-        name_: dns.name.Name = dns.name.from_text(domain_name)
-        names = [name_]
-        names.extend([name_ := name_.parent() for _ in range(len(name_.labels) - 3)])
+        if typ.name == acmetk.models.identifier.IdentifierType.DNS:
+            name_: dns.name.Name = dns.name.from_text(domain_name)
+            if name_.labels[0] == b"*":
+                name_ = name_.parent()
+                domain_name = name_.to_text(omit_final_dot=True)
+            names = [dns.name.from_text("_validation-persist", origin=name_)]
+            names.extend(
+                [
+                    dns.name.from_text("_validation-persist", origin=(name_ := name_.parent()))
+                    for _ in range(len(name_.labels) - 3)
+                ]
+            )
+        elif typ.name == acmetk.models.identifier.IdentifierType.IP:
+            domain_name = ipaddress.ip_address(domain_name).reverse_pointer
+            name_: dns.name.Name = dns.name.from_text(domain_name)
+            names = [dns.name.from_text("_ip-validation-persist", origin=name_)]
+
         records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records(names)
         txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
 
         pd = PersistDigest(domain_name, key, account_URL)
 
-        return self._validate_dnspersist01_records(domain_name, pd, issuer_domain_names, wildcard, txtrecords)
+        return self._validate_dnspersist01_records(typ, domain_name, pd, issuer_domain_names, wildcard, txtrecords)
 
     async def _query_dnspersist01_records(self, names: list[dns.name.Name]):
         tasks = []
         async with asyncio.TaskGroup() as tg:
             for name in names:
-                task = tg.create_task(
-                    self._query_txt_records(str(dns.name.from_text("_validation-persist", origin=name).to_text()))
-                )
+                task = tg.create_task(self._query_txt_records(name.to_text()))
                 tasks.append(task)
 
         return [x.result() for x in tasks]
@@ -295,6 +330,7 @@ class DNSHelper:
 
     def _validate_dnspersist01_records(
         self,
+        typ: acme.messages.IdentifierType,
         domain_name: str,
         pd: PersistDigest,
         issuer_domain_names: list[str],
@@ -311,19 +347,25 @@ class DNSHelper:
                     # other ca
                     logger.warning(f"_validation-persist.{record.name} for other authority {record.issuer_domain_name}")
                     continue
-                if wildcard and record.policy != "wildcard":
-                    # wildcard domain requires wildcard policy
-                    logger.warning(f"_validation-persist.{record.name} not a wildcard ({wildcard=})")
+
+                if record.persistUntil is not None and record.persistUntil <= datetime.now(UTC):
+                    logger.warning(f"_validation-persist.{record.name} expired at {record.persistUntil.isoformat()}")
                     continue
 
-                if record.name != domain_name or wildcard:
-                    if record.policy != "wildcard":
-                        # domain mismatch - no wildcard
-                        logger.warning(f"_validation-persist.{record.name} not a wildcard")
+                if typ.name == acmetk.models.identifier.IdentifierType.DNS:
+                    if wildcard and record.policy != "wildcard":
+                        # wildcard domain requires wildcard policy
+                        logger.warning(f"_validation-persist.{record.name} not a wildcard ({wildcard=})")
                         continue
-                    if not dns.name.from_text(record.name).is_superdomain(dns.name.from_text(domain_name)):
-                        logger.warning(f"{record.name} is not a superdomain of {domain_name}")
-                        continue
+
+                    if record.name != domain_name or wildcard:
+                        if record.policy != "wildcard":
+                            # domain mismatch - no wildcard
+                            logger.warning(f"_validation-persist.{record.name} not a wildcard")
+                            continue
+                        if not dns.name.from_text(record.name).is_superdomain(dns.name.from_text(domain_name)):
+                            logger.warning(f"{record.name} is not a superdomain of {domain_name}")
+                            continue
 
                 if not pd.verify(record.accountdigest, domain_name=record.name):
                     if not pd.verify(record.accountdigest, domain_name=record.name, opt_out=True):

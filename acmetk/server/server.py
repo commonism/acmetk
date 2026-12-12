@@ -1030,9 +1030,10 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         :return: The challenge object.
         """
 
-        validate_challenge = True
+        validate_challenge = False
         async with self._session(request) as session:
             _jws, account = await self._verify_request(request, session)
+
             challenge_id = request.match_info["id"]
             challenge: models.challenge.Challenge = await self._db.get_challenge(
                 session, account.account_id, challenge_id
@@ -1040,16 +1041,16 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
             if not challenge:
                 raise web.HTTPNotFound
 
-            if _jws.payload and (payload := json.loads(_jws.payload)):
+            if len(_jws.payload):
+                """POST - validation request"""
+                payload = json.loads(_jws.payload)
                 from acme.challenges import ChallengeResponse
 
                 cls = ChallengeResponse.TYPES.get(challenge.type)
                 response: ChallengeResponse = cls.from_json(cls.fields_from_json(payload))
-            else:
-                response = None
-
-            if challenge.status == models.ChallengeStatus.PENDING:
-                challenge.status = models.ChallengeStatus.PROCESSING
+                if challenge.status == models.ChallengeStatus.PENDING:
+                    challenge.status = models.ChallengeStatus.PROCESSING
+                validate_challenge = True
             else:
                 validate_challenge = False
 
@@ -1488,7 +1489,6 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         try:
             response = await handler(request)
         except acme.messages.Error as error:
-            logger.exception("raisy")
             serialized = error.json_dumps()
             logger.debug("Returned ACME error: %s", serialized)
             return self._response(
