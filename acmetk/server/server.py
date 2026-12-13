@@ -1043,14 +1043,21 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
 
             if len(_jws.payload):
                 """POST - validation request"""
-                payload = json.loads(_jws.payload)
+                validate_challenge = True
                 from acme.challenges import ChallengeResponse
 
-                cls = ChallengeResponse.TYPES.get(challenge.type)
-                response: ChallengeResponse = cls.from_json(cls.fields_from_json(payload))
-                if challenge.status == models.ChallengeStatus.PENDING:
-                    challenge.status = models.ChallengeStatus.PROCESSING
-                validate_challenge = True
+                payload = json.loads(_jws.payload)
+                response: ChallengeResponse
+                if payload == {}:
+                    # all responses from acme.challenges inheriting from keyAuthorization
+                    # would required keyAuthorization property
+                    response = ChallengeResponse()
+                else:
+                    cls = ChallengeResponse.TYPES.get(challenge.type)
+                    response = cls.from_json(cls.fields_from_json(payload))
+                    if challenge.status == models.ChallengeStatus.PENDING:
+                        challenge.status = models.ChallengeStatus.PROCESSING
+
             else:
                 validate_challenge = False
 
