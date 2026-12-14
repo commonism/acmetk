@@ -282,7 +282,8 @@ def test_ancestorDomain():
     assert w.ancestorDomain == "example.com"
 
 
-def test_persist_until():
+@pytest.mark.asyncio
+async def test_persist_until():
     from acmetk.plugins.persist_solver import DNSPersistClient
 
     c = DNSPersistClient(DNSPersistClient.Config(dns_servers=["127.0.0.1"], port=1153))
