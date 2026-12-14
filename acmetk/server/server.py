@@ -1048,12 +1048,12 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
 
                 payload = json.loads(_jws.payload)
                 response: ChallengeResponse
-                if payload == {}:
+                cls = ChallengeResponse.TYPES.get(challenge.type)
+                if issubclass(cls, acme.challenges.KeyAuthorizationChallengeResponse):
                     # all responses from acme.challenges inheriting from keyAuthorization
                     # would required keyAuthorization property
                     response = ChallengeResponse()
                 else:
-                    cls = ChallengeResponse.TYPES.get(challenge.type)
                     response = cls.from_json(cls.fields_from_json(payload))
                     if challenge.status == models.ChallengeStatus.PENDING:
                         challenge.status = models.ChallengeStatus.PROCESSING
@@ -1633,8 +1633,9 @@ class AcmeRelayBase(AcmeServerBase):
 
     @property
     def persist(self) -> ConfigPersist:
-        cv: DNSPERSIST01ChallengeValidator = self._challenge_validators["dns-persist-01"]
-        return cv._c
+        if (dp := self._challenge_validators.get("dns-persist-01")) is None:
+            return None
+        return dp._c
 
     async def directory(self, request: web.Request) -> web.Response:
         directory = self._directory_data(request)
