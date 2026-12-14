@@ -324,8 +324,8 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
         match identifier.type:
             case IdentifierType.DNS:
                 if challenge.authorization.wildcard:
-                    assert domain_name.startswith("*.")
-                    domain_name = domain_name[2:]
+                    assert not domain_name.startswith("*.")
+                #                    domain_name = domain_name[2:]
 
                 if response.ancestorDomain is not None:
                     domain = dns.name.from_text(response.ancestorDomain)
