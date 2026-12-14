@@ -1,11 +1,11 @@
 import json
 from datetime import UTC, datetime, timedelta
 
-# from acme.messages import IdentifierType
 import acme.messages
 import pytest
 
 from acmetk.dnshelper import PersistDigest, PersistRecord
+from acmetk.models import IdentifierType
 from acmetk.models.messages import DNSPERSIST01
 from acmetk.util import thumbprint
 
@@ -55,7 +55,6 @@ def test_hashed_uri(rfc7517a):
 
 @pytest.mark.asyncio
 async def test_resolve(tmp_path_factory, rfc7517a):
-    import acme.messages
 
     from acmetk.models.messages import DNSPERSIST01, Account
     from acmetk.plugins.persist_solver import DNSPersistClient
@@ -80,7 +79,6 @@ async def test_resolve(tmp_path_factory, rfc7517a):
 
 @pytest.mark.asyncio
 async def test_policy_wildcard(tmp_path_factory, rfc7517a, rfc2136cfg):
-    import acme.messages
 
     from acmetk.models.messages import DNSPERSIST01, Account
     from acmetk.plugins.persist_solver import DNSPersistClient
@@ -175,7 +173,7 @@ async def test_wildcards(pd, wild, txtrecords, expect):
     assert (
         bool(
             c._validate_dnspersist01_records(
-                acme.messages.IdentifierType("dns"), "example.com", pd, ["authority.example"], wild, txtrecords
+                IdentifierType.DNS, "example.com", pd, ["authority.example"], wild, txtrecords
             )
         )
         is expect
@@ -259,7 +257,7 @@ async def test_opt_out(pd, wild, txtrecords, expect):
     assert (
         bool(
             c._validate_dnspersist01_records(
-                acme.messages.IdentifierType("dns"), "example.com", pd, ["authority.example"], wild, txtrecords
+                IdentifierType.DNS, "example.com", pd, ["authority.example"], wild, txtrecords
             )
         )
         is expect
@@ -307,7 +305,7 @@ def test_persist_until():
     assert f"persistUntil={expired_ts}" in expired_rec.to_text()
     assert (
         c._validate_dnspersist01_records(
-            acme.messages.IdentifierType("dns"),
+            IdentifierType.DNS,
             "example.com",
             pd,
             ["authority.example"],
@@ -318,7 +316,7 @@ def test_persist_until():
     )
     assert (
         c._validate_dnspersist01_records(
-            acme.messages.IdentifierType("dns"),
+            IdentifierType.DNS,
             "example.com",
             pd,
             ["authority.example"],

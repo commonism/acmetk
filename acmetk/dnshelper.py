@@ -7,7 +7,6 @@ import ipaddress
 import typing
 from datetime import UTC, datetime
 
-import acme.messages
 import dns.asyncresolver
 import dns.name
 import dns.resolver
@@ -15,7 +14,7 @@ from dns.asyncresolver import Resolver
 from pydantic import Field
 from pydantic_settings import BaseSettings
 
-import acmetk.models.identifier
+from acmetk.models import IdentifierType
 from acmetk.util import base64url, logger
 
 
@@ -262,14 +261,14 @@ class DNSHelper:
 
     async def query_dnspersist01_records(
         self,
-        typ: acme.messages.IdentifierType,
+        typ: IdentifierType,
         domain_name: str,
         wildcard: bool,
         key: str,
         account_URL: str,
         issuer_domain_names: list[str],
     ) -> PersistRecord | None:
-        if typ.name == acmetk.models.identifier.IdentifierType.DNS:
+        if typ == IdentifierType.DNS:
             name_: dns.name.Name = dns.name.from_text(domain_name)
             if name_.labels[0] == b"*":
                 name_ = name_.parent()
@@ -281,10 +280,12 @@ class DNSHelper:
                     for _ in range(len(name_.labels) - 3)
                 ]
             )
-        elif typ.name == acmetk.models.identifier.IdentifierType.IP:
+        elif typ == IdentifierType.IP:
             domain_name = ipaddress.ip_address(domain_name).reverse_pointer
             name_: dns.name.Name = dns.name.from_text(domain_name)
             names = [dns.name.from_text("_ip-validation-persist", origin=name_)]
+        else:
+            raise ValueError(typ)
 
         records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records(names)
         txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
@@ -330,7 +331,7 @@ class DNSHelper:
 
     def _validate_dnspersist01_records(
         self,
-        typ: acme.messages.IdentifierType,
+        typ: IdentifierType,
         domain_name: str,
         pd: PersistDigest,
         issuer_domain_names: list[str],
@@ -352,7 +353,7 @@ class DNSHelper:
                     logger.warning(f"_validation-persist.{record.name} expired at {record.persistUntil.isoformat()}")
                     continue
 
-                if typ.name == acmetk.models.identifier.IdentifierType.DNS:
+                if typ == IdentifierType.DNS:
                     if wildcard and record.policy != "wildcard":
                         # wildcard domain requires wildcard policy
                         logger.warning(f"_validation-persist.{record.name} not a wildcard ({wildcard=})")

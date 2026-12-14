@@ -63,7 +63,12 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
 
         key = thumbprint(self._client._private_key)
         r = await self.query_dnspersist01_records(
-            identifier.typ, identifier.value, wildcard, key, self._client._account.kid, c.issuer_domain_names
+            IdentifierType(identifier.typ.name),
+            identifier.value,
+            wildcard,
+            key,
+            self._client._account.kid,
+            c.issuer_domain_names,
         )
         return r is not None
 
@@ -92,9 +97,10 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
         wildcard: bool,
     ):
         key = thumbprint(self._client._private_key)
+        typ = IdentifierType(identifier.typ.name)
 
         r: PersistRecord | None = await self.query_dnspersist01_records(
-            identifier.typ,
+            typ,
             identifier.value,
             wildcard,
             key,
@@ -102,7 +108,7 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
             challenge.chall.issuer_domain_names,
         )
 
-        if identifier.typ.name == IdentifierType.DNS:
+        if typ == IdentifierType.DNS:
             #            if wildcard is False:
             #                value = identifier.value
             #            else:
@@ -113,7 +119,7 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
                 obj = ChallengeResponse()
             else:
                 obj = DNSPERSIST01Response(ancestorDomain=r.name)
-        elif identifier.typ.name == IdentifierType.IP:
+        elif typ == IdentifierType.IP:
             obj = ChallengeResponse()
 
         return await self._client.challenge_validate(challenge, response=obj)
