@@ -13,6 +13,7 @@ import typing
 import acme.messages
 import aiohttp.web
 import dns.asyncresolver
+import dns.exception
 import pydantic_settings
 import yarl
 from acme.challenges import ChallengeResponse, DNS01Response, HTTP01Response
@@ -267,7 +268,10 @@ class DNS01ChallengeValidator(DNSHelper, ChallengeValidator):
             name,
         )
 
-        done, missing = await self.query_dns01_records(name, challenge.keyAuthorization)
+        try:
+            done, missing = await self.query_dns01_records(name, challenge.keyAuthorization)
+        except* dns.exception.DNSException as eg:
+            raise CouldNotValidateChallenge(code="dns", detail=f"DNS query for {name} failed.") from eg
 
         if done is False:
             raise CouldNotValidateChallenge(
@@ -328,8 +332,16 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
                 #                    domain_name = domain_name[2:]
 
                 if response.ancestorDomain is not None:
-                    domain = dns.name.from_text(response.ancestorDomain)
-                    if domain == (oth := dns.name.from_text(domain_name)) or not domain.is_superdomain(oth):
+                    try:
+                        domain = dns.name.from_text(response.ancestorDomain)
+                    except (TypeError, dns.exception.DNSException) as e:
+                        raise CouldNotValidateChallenge(code="malformed", detail=f"ancestorDomain: {e}") from e
+                    # "" parses as the root, which is an ancestor of everything
+                    if (
+                        domain == dns.name.root
+                        or domain == (oth := dns.name.from_text(domain_name))
+                        or not domain.is_superdomain(oth)
+                    ):
                         raise CouldNotValidateChallenge(
                             code="malformed",
                             detail=f"ancestorDomain '{domain.to_text(omit_final_dot=True)}' is not an ancestor of '{domain_name}'.",
@@ -351,7 +363,10 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
 
         from acmetk.dnshelper import PersistDigest, PersistRecord, Resolver, TXTRecord
 
-        records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records([domain])
+        try:
+            records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records([domain])
+        except* dns.exception.DNSException as eg:
+            raise CouldNotValidateChallenge(code="dns", detail=f"DNS query for {domain} failed.") from eg
         txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
 
         pd = PersistDigest(domain_name, key, account_URL)

@@ -326,3 +326,21 @@ async def test_persist_until():
         )
         == valid_rec
     )
+
+
+@pytest.mark.parametrize(
+    "value, expect",
+    [
+        ("1924992000", datetime(2031, 1, 1, tzinfo=UTC)),
+        ("9223372036854775807", datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)),
+        ("9223372036854775808", ValueError),
+        ("²", ValueError),
+    ],
+)
+def test_persist_until_bounds(value, expect):
+    data = f"ca1.example; accountdigest=sha-256/x; persistUntil={value}"
+    if expect is ValueError:
+        with pytest.raises(ValueError):
+            PersistRecord.from_text("example.com", data)
+    else:
+        assert PersistRecord.from_text("example.com", data).persistUntil == expect

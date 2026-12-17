@@ -4,6 +4,7 @@ import logging
 import typing
 import uuid
 
+import acme.messages
 from acme.challenges import ChallengeResponse
 from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID
@@ -183,6 +184,10 @@ class Challenge(Entity, Serializer):
         except acmetk.server.challenge_validator.CouldNotValidateChallenge as e:
             logger.info(f"Failed to validate challenge {self.challenge_id}/{self.type}: {e.detail}")
             self.error = e.to_acme_error()
+            self.status = ChallengeStatus.INVALID
+        except Exception:
+            logger.exception(f"Failed to validate challenge {self.challenge_id}/{self.type}")
+            self.error = acme.messages.Error.with_code("serverInternal", detail="Challenge validation failed.")
             self.status = ChallengeStatus.INVALID
 
         if self.status in (ChallengeStatus.PENDING, ChallengeStatus.PROCESSING):

@@ -113,9 +113,10 @@ class PersistRecord:
                     case "accountdigest":
                         parameters[t] = v
                     case "persistUntil":
-                        if not v.isdigit():
+                        if not (v.isascii() and v.isdigit()) or int(v) > 2**63 - 1:
                             raise ValueError(f"persistUntil must be an integer timestamp, got {v!r}")
-                        parameters[t] = datetime.fromtimestamp(int(v), tz=UTC)
+                        # datetime ends at 9999-12-31; later (valid) values mean "no practical expiry"
+                        parameters[t] = datetime.fromtimestamp(min(int(v), 253402300799), tz=UTC)
                     case "policy":
                         match w := v.lower():
                             case "wildcard":
