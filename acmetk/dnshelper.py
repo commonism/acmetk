@@ -81,7 +81,7 @@ class PersistRecord:
 
     @classmethod
     def from_text(cls, name: str, data: str) -> typing.Self:
-        parameters: dict[str, str | datetime] = {}
+        parameters: dict[str, str | datetime | None] = {}
         issuer_domain_name: str
         parameters_: list[str]
 
@@ -120,11 +120,8 @@ class PersistRecord:
                         # datetime ends at 9999-12-31; later (valid) values mean "no practical expiry"
                         parameters[t] = datetime.fromtimestamp(min(int(v), 253402300799), tz=UTC)
                     case "policy":
-                        match w := v.lower():
-                            case "wildcard":
-                                parameters[t] = w
-                            case _:
-                                raise ValueError("policy is invalid")
+                        # any other value counts as no policy (exact name only); stored to catch duplicates
+                        parameters[t] = "wildcard" if v.lower() == "wildcard" else None
 
                     case "accounturi":
                         raise ValueError(f"{t} is invalid keyword")

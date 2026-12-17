@@ -366,3 +366,17 @@ def test_parameter_names_case_insensitive(params, ok):
     else:
         with pytest.raises(ValueError):
             PersistRecord.from_text("example.com", data)
+
+
+@pytest.mark.parametrize(
+    "policy, expect",
+    [("WildCard", "wildcard"), ("subdomains", None)],
+)
+def test_policy_values(policy, expect):
+    r = PersistRecord.from_text("example.com", f"ca1.example; accountdigest=sha-256/x; policy={policy}")
+    assert r.policy == expect
+
+
+def test_policy_unknown_duplicate():
+    with pytest.raises(ValueError):
+        PersistRecord.from_text("example.com", "ca1.example; accountdigest=sha-256/x; policy=foo; policy=wildcard")
