@@ -344,3 +344,25 @@ def test_persist_until_bounds(value, expect):
             PersistRecord.from_text("example.com", data)
     else:
         assert PersistRecord.from_text("example.com", data).persistUntil == expect
+
+
+@pytest.mark.parametrize(
+    "params, ok",
+    [
+        ("AccountDigest=sha-256/x; POLICY=wildcard; PersistUntil=1924992000", True),
+        ("accountdigest=sha-256/x; AccountDigest=sha-256/x", False),
+        ("accountdigest=sha-256/x; AccountURI=https://ca.example/acct/1", False),
+    ],
+)
+def test_parameter_names_case_insensitive(params, ok):
+    data = f"ca1.example; {params}"
+    if ok:
+        r = PersistRecord.from_text("example.com", data)
+        assert (r.accountdigest, r.policy, r.persistUntil) == (
+            "sha-256/x",
+            "wildcard",
+            datetime(2031, 1, 1, tzinfo=UTC),
+        )
+    else:
+        with pytest.raises(ValueError):
+            PersistRecord.from_text("example.com", data)

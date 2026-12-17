@@ -95,6 +95,8 @@ class PersistRecord:
                 raise ValueError("malformed")
 
             t, v = tag.strip(), value.strip()
+            # names are case-insensitive; map to the spelling used as keyword below
+            t = {"persistuntil": "persistUntil"}.get(t.lower(), t.lower())
 
             if not all([t, v]):
                 raise ValueError("malformed")
