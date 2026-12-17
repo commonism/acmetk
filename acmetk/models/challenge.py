@@ -55,7 +55,7 @@ class ChallengeType(str, enum.Enum):
     DNS_ACCOUNT_01 = "dns-account-01"
     """https://www.ietf.org/archive/id/draft-ietf-acme-dns-account-label-00.html"""
     DNS_PERSIST_01 = "dns-persist-01"
-    """https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist-01"""
+    """https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist"""
 
 
 ChallengeValidationMethod: dict["IdentifierType", frozenset[ChallengeType]] = {

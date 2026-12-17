@@ -39,7 +39,7 @@ def test_challenge():
 
 def test_hashed_uri(rfc7517a):
     """
-    c.f. https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist-03#hashed-uri-example
+    c.f. https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist#hashed-uri-example
     """
 
     domain_name = "example.com"

@@ -278,7 +278,7 @@ class Directory(acme.messages.Directory):
         """
         Automated Certificate Management Environment (ACME) Challenge for Persistent DNS TXT Record Validation
 
-        https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist-03
+        https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist
         """
 
 
