@@ -1043,7 +1043,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
 
             if len(_jws.payload):
                 """POST - validation request"""
-                validate_challenge = True
+
                 from acme.challenges import ChallengeResponse
 
                 payload = json.loads(_jws.payload)
@@ -1055,9 +1055,9 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
                     response = ChallengeResponse()
                 else:
                     response = cls.from_json(cls.fields_from_json(payload))
-                    if challenge.status == models.ChallengeStatus.PENDING:
-                        challenge.status = models.ChallengeStatus.PROCESSING
-
+                if challenge.status == models.ChallengeStatus.PENDING:
+                    challenge.status = models.ChallengeStatus.PROCESSING
+                    validate_challenge = True
             else:
                 validate_challenge = False
 
