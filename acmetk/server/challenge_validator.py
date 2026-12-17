@@ -375,6 +375,9 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
         )
         if r is None:
             raise CouldNotValidateChallenge(code="incorrectResponse", detail="No valid records identified.")
+        if r.persistUntil is not None:
+            # the authorization must not outlive the record it was validated with
+            challenge.authorization.expires = min(challenge.authorization.expires, r.persistUntil)
 
 
 @PluginRegistry.register_plugin("requestipdns")

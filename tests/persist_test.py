@@ -380,3 +380,16 @@ def test_policy_values(policy, expect):
 def test_policy_unknown_duplicate():
     with pytest.raises(ValueError):
         PersistRecord.from_text("example.com", "ca1.example; accountdigest=sha-256/x; policy=foo; policy=wildcard")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["PENDING", "READY"])
+async def test_order_invalid_after_authorization_expired(status):
+    from acmetk.models import Authorization, AuthorizationStatus, Identifier, IdentifierType, Order, OrderStatus
+
+    authz = Authorization(
+        status=AuthorizationStatus.VALID, wildcard=False, expires=datetime.now(UTC) - timedelta(seconds=1)
+    )
+    identifier = Identifier(type=IdentifierType.DNS, value="example.com", authorization=authz)
+    order = Order(status=OrderStatus[status], expires=datetime.now(UTC) + timedelta(days=1), identifiers=[identifier])
+    assert await order.validate() == OrderStatus.INVALID
