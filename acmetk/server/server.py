@@ -1046,15 +1046,19 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
 
                 from acme.challenges import ChallengeResponse
 
-                payload = json.loads(_jws.payload)
                 response: ChallengeResponse
                 cls = ChallengeResponse.TYPES.get(challenge.type)
-                if issubclass(cls, acme.challenges.KeyAuthorizationChallengeResponse):
-                    # all responses from acme.challenges inheriting from keyAuthorization
-                    # would required keyAuthorization property
-                    response = ChallengeResponse()
-                else:
-                    response = cls.from_json(cls.fields_from_json(payload))
+                try:
+                    if not isinstance(payload := json.loads(_jws.payload), dict):
+                        raise TypeError("payload must be a JSON object")
+                    if cls is None or issubclass(cls, acme.challenges.KeyAuthorizationChallengeResponse):
+                        # all responses from acme.challenges inheriting from keyAuthorization
+                        # would required keyAuthorization property
+                        response = ChallengeResponse()
+                    else:
+                        response = cls.from_json(cls.fields_from_json(payload))
+                except (TypeError, ValueError, josepy.errors.DeserializationError) as e:
+                    raise acme.messages.Error.with_code("malformed", detail=str(e)) from e
                 if challenge.status == models.ChallengeStatus.PENDING:
                     challenge.status = models.ChallengeStatus.PROCESSING
                     validate_challenge = True
